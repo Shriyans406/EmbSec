@@ -1,40 +1,90 @@
 import { useCallback, useState } from 'react'
 import { can, get, post } from '../lib/api'
 import { usePoll, when } from '../lib/hooks'
+import { Icon } from '../lib/icons'
 import { useLive } from '../lib/live'
-import { Badge, Card, ConfirmDialog, Empty, ErrorBox, Table } from '../lib/ui'
+import { Badge, Card, ConfirmDialog, Empty, ErrorBox, NoticeBox, PageHeader, Table } from '../lib/ui'
 
 function Proposal({ job, role, onDone }) {
   const [open, setOpen] = useState(false)
   const [err, setErr] = useState(null)
+  const [rejecting, setRejecting] = useState(false)
   const checks = job.params?.checks || []
   const operator = can(role, 'operator')
+
   const reject = async () => {
+    setRejecting(true)
     try {
       await post(`/jobs/${job.id}/reject`, { reason: 'rejected in the dashboard' })
       onDone()
     } catch (e) {
       setErr(e)
+    } finally {
+      setRejecting(false)
     }
   }
+
+  const hasFailingChecks = checks.some((c) => c.status === 'FAIL')
+
   return (
-    <Card title={`Job #${job.id}: ${job.summary}`} actions={<Badge value={job.status} />}>
-      <p className="muted">proposed by {job.requested_by} - {when(job.created_at)} - expires {when(job.expires_at)}</p>
-      <Table rows={checks} cols={[{ label: 'check', key: 'name' }, { label: 'result', render: (c) => <Badge value={c.status} /> },
-        { label: 'detail', key: 'detail' }]} empty="No pre-flight checks recorded." />
+    <Card
+      title={`Proposal #${job.id}: ${job.summary}`}
+      icon="shield-check"
+      actions={<Badge value={job.status} tone="warn" />}
+    >
+      <div className="proposal-meta" style={{ display: 'flex', gap: 16, flexWrap: 'wrap', marginBottom: 12, fontSize: 13 }}>
+        <span className="muted">Requested by: <b>{job.requested_by}</b></span>
+        <span className="muted">Created: <b>{when(job.created_at)}</b></span>
+        <span className="muted">Expires: <b>{when(job.expires_at)}</b></span>
+      </div>
+
+      <Table
+        rows={checks}
+        cols={[
+          { label: 'Security Pre-Flight Check', key: 'name' },
+          { label: 'Result', render: (c) => <Badge value={c.status} /> },
+          { label: 'Verification Details', key: 'detail' },
+        ]}
+        empty="No pre-flight hardware checks recorded."
+      />
+
       <ErrorBox error={err} />
+
       {operator ? (
-        <div className="row end" style={{ marginTop: 8 }}>
-          <button onClick={reject}>Reject</button>
-          <button className="danger" disabled={checks.some((c) => c.status === 'FAIL')} onClick={() => setOpen(true)}>
-            Approve ...</button>
+        <div className="row end" style={{ marginTop: 14 }}>
+          <button onClick={reject} disabled={rejecting}>
+            {rejecting ? 'Rejecting ...' : 'Reject Proposal'}
+          </button>
+          <button
+            className="danger"
+            disabled={hasFailingChecks}
+            onClick={() => setOpen(true)}
+            title={hasFailingChecks ? 'Cannot approve proposal with failing pre-flight checks' : ''}
+          >
+            <Icon name="shield-check" size={16} />
+            <span>Authorize Deployment ...</span>
+          </button>
         </div>
-      ) : <p className="muted">Only an operator can approve or reject. Agents never can.</p>}
+      ) : (
+        <NoticeBox tone="warn">
+          <span>Security Policy Enforcement: Only users with the <b>Operator</b> role can authorize firmware deployments. Autonomous agents and viewers cannot bypass this gate.</span>
+        </NoticeBox>
+      )}
+
       {open && (
-        <ConfirmDialog title={`Approve job #${job.id}?`} token={job.confirm_token || ''} onClose={() => setOpen(false)}
-          onConfirm={async (typed) => { await post(`/jobs/${job.id}/approve`, { confirm: typed }); onDone() }}>
-          <p>This will overwrite the firmware on the board ({job.summary}). If the new firmware does not come up
-            healthy, the deploy engine restores the previous one by itself.</p>
+        <ConfirmDialog
+          title={`Authorize Deployment for Job #${job.id}?`}
+          token={job.confirm_token || ''}
+          onClose={() => setOpen(false)}
+          onConfirm={async (typed) => {
+            await post(`/jobs/${job.id}/approve`, { confirm: typed })
+            onDone()
+          }}
+        >
+          <p>
+            You are about to flash new firmware onto the physical board: <b>{job.summary}</b>.
+            If the image fails post-flash health verification, the deploy engine will automatically revert to known-good fallback.
+          </p>
         </ConfirmDialog>
       )}
     </Card>
@@ -45,32 +95,80 @@ export default function Approvals({ role }) {
   const waiting = usePoll(() => get('/jobs?status=AWAITING_APPROVAL&limit=50'), 10000)
   const deployments = usePoll(() => get('/deployments?limit=20'), 15000)
   const kg = usePoll(() => get('/known-good'), 30000)
+
   const { reload: reloadWaiting } = waiting
   const { reload: reloadDeployments } = deployments
+
   const reload = useCallback(() => {
     reloadWaiting()
     reloadDeployments()
   }, [reloadWaiting, reloadDeployments])
+
   useLive(useCallback((m) => { if (m.type === 'job') reload() }, [reload]))
+
+  const pendingList = waiting.data || []
+
   return (
     <>
-      <h2>Approval centre</h2>
-      <p className="muted">Nothing is flashed onto the board until a human approves it here (or in a terminal) by
-        typing the confirmation text. Pipelines, remediations and optimisations pause until then; resume them on
-        their page after deciding.</p>
-      {waiting.data?.length === 0 && <Empty>No proposal is waiting.</Empty>}
-      {(waiting.data || []).map((j) => <Proposal key={j.id} job={j} role={role} onDone={reload} />)}
-      <div className="grid">
-        <Card title="Deployments">
-          <Table rows={deployments.data} cols={[{ key: 'id', label: '#' }, { key: 'kind', label: 'kind' },
-            { label: 'status', render: (d) => <Badge value={d.status} /> }, { label: 'build', render: (d) => d.build_id && `#${d.build_id}` },
-            { key: 'approved_by', label: 'approved by' }, { label: 'when', render: (d) => when(d.started_at) }]} />
+      <PageHeader
+        title="Approval Center"
+        desc="Human-in-the-loop security authorization gate for physical board deployments and firmware flashing"
+        icon="approvals"
+        badge={pendingList.length > 0 && <span className="nav-badge-alert">{pendingList.length} Pending</span>}
+        actions={
+          <button onClick={reload} title="Refresh Approvals">
+            <Icon name="refresh" size={14} className={waiting.loading ? 'spinner' : ''} />
+            <span>Refresh</span>
+          </button>
+        }
+      />
+
+      <p className="muted" style={{ marginBottom: 20 }}>
+        Strict hardware protection: no binary is written to flash without explicit cryptographic operator confirmation.
+        Active pipelines, automated remediations, and performance optimizations suspend at this gate until an authorization decision is rendered.
+      </p>
+
+      {pendingList.length === 0 ? (
+        <Card title="Pending Authorization Queue" icon="shield-check">
+          <Empty icon="check-circle">
+            All clear. There are currently no firmware flash proposals awaiting operator authorization.
+          </Empty>
         </Card>
-        <Card title="Fallback firmware">
+      ) : (
+        pendingList.map((j) => (
+          <Proposal key={j.id} job={j} role={role} onDone={reload} />
+        ))
+      )}
+
+      <div className="grid">
+        <Card title="Recent Flash Deployments" icon="history">
+          <Table
+            rows={deployments.data}
+            cols={[
+              { key: 'id', label: 'ID', render: (d) => <code>#{d.id}</code> },
+              { key: 'kind', label: 'Kind' },
+              { label: 'Status', render: (d) => <Badge value={d.status} /> },
+              { label: 'Build', render: (d) => (d.build_id ? <code>#{d.build_id}</code> : '-') },
+              { key: 'approved_by', label: 'Authorized By' },
+              { label: 'Timestamp', render: (d) => when(d.started_at) },
+            ]}
+          />
+        </Card>
+
+        <Card title="Hardware Fallback & Recovery Images" icon="shield">
           {kg.data && (
-            <Table rows={[{ id: 1, name: 'known-good', ...kg.data.known_good }, { id: 2, name: 'factory backup', ...kg.data.factory_backup }]}
-              cols={[{ key: 'name', label: 'image' }, { label: 'present', render: (r) => <Badge value={String(!!r.present)} /> },
-                { label: 'valid', render: (r) => <Badge value={String(!!r.valid)} /> }, { key: 'label', label: 'what' }]} />
+            <Table
+              rows={[
+                { id: 1, name: 'known-good', ...kg.data.known_good },
+                { id: 2, name: 'factory-backup', ...kg.data.factory_backup },
+              ]}
+              cols={[
+                { key: 'name', label: 'Recovery Slot' },
+                { label: 'Present', render: (r) => <Badge value={String(!!r.present)} /> },
+                { label: 'Verified', render: (r) => <Badge value={String(!!r.valid)} /> },
+                { key: 'label', label: 'Description' },
+              ]}
+            />
           )}
         </Card>
       </div>

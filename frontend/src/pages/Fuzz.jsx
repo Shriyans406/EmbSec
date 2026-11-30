@@ -1,7 +1,8 @@
 import { useState } from 'react'
 import { can, get, post } from '../lib/api'
 import { go, usePoll, when } from '../lib/hooks'
-import { Badge, Card, ErrorBox, Field, Json, Table } from '../lib/ui'
+import { Icon } from '../lib/icons'
+import { Badge, Card, ErrorBox, Field, Json, PageHeader, Table } from '../lib/ui'
 
 const FAMILIES = ['boundary', 'overflow', 'mutation', 'malformed', 'oversize', 'invalid', 'state', 'timeout']
 
@@ -17,21 +18,81 @@ function Finding({ id, role }) {
       setErr(e)
     }
   }
+
   const x = f.data
   if (!x) return null
+
   return (
-    <Card title={`Finding #${x.id}: ${x.kind} on ${x.signature.split(':')[1]}`} actions={<>
-      <Badge value={x.severity} /> <Badge value={x.status} />
-      {can(role, 'agent') && <button onClick={() => act(() => post(`/fuzz/findings/${id}/reproduce`, { attempts: 3, minimise: true }))}>reproduce + minimise</button>}
-      {can(role, 'agent') && x.severity !== 'info' && !['fixed', 'wont_fix'].includes(x.status) &&
-        <button className="primary" onClick={() => act(async () => { const r = await post('/remediations', { finding_id: x.id }); go(`remediations/${r.id}`) })}>fix it</button>}
-    </>}>
-      <p>{x.detail}</p>
-      <p className="muted">{x.cwe} - seen {x.occurrences} times on build #{x.build_id} - campaign #{x.campaign_id}</p>
-      <p>input <code>{x.input_text}</code>{x.minimized && x.minimized !== x.input_text && <> - minimised <code>{x.minimized}</code></>}</p>
-      <p>reply <code>{String(x.reply)}</code></p>
+    <Card
+      title={`Finding #${x.id}: ${x.kind} on ${x.signature.split(':')[1] || x.signature}`}
+      icon="bug"
+      actions={
+        <div className="row">
+          <Badge value={x.severity} />
+          <Badge value={x.status} />
+          {can(role, 'agent') && (
+            <button
+              onClick={() => act(() => post(`/fuzz/findings/${id}/reproduce`, { attempts: 3, minimise: true }))}
+            >
+              Reproduce &amp; Minimize
+            </button>
+          )}
+          {can(role, 'agent') && x.severity !== 'info' && !['fixed', 'wont_fix'].includes(x.status) && (
+            <button
+              className="primary"
+              onClick={() =>
+                act(async () => {
+                  const r = await post('/remediations', { finding_id: x.id })
+                  go(`remediations/${r.id}`)
+                })
+              }
+            >
+              <Icon name="wrench" size={14} />
+              <span>Launch Auto-Remediation</span>
+            </button>
+          )}
+        </div>
+      }
+    >
+      <p style={{ fontSize: 14, margin: '0 0 10px' }}>{x.detail}</p>
+      <div style={{ display: 'flex', gap: 16, flexWrap: 'wrap', marginBottom: 12, fontSize: 12.5 }} className="muted">
+        <span>CWE: <b>{x.cwe}</b></span>
+        <span>Occurrences: <b>{x.occurrences}</b></span>
+        <span>Observed on Build: <code>#{x.build_id}</code></span>
+        <span>Campaign: <code>#{x.campaign_id}</code></span>
+      </div>
+
+      <div style={{ display: 'flex', flexDirection: 'column', gap: 6, marginBottom: 14 }}>
+        <div>
+          <span className="muted" style={{ marginRight: 8 }}>Raw Reproducer Input:</span>
+          <code className="inline-code">{x.input_text}</code>
+        </div>
+        {x.minimized && x.minimized !== x.input_text && (
+          <div>
+            <span className="muted" style={{ marginRight: 8 }}>Minimized Delta:</span>
+            <code className="inline-code" style={{ color: 'var(--ok)' }}>{x.minimized}</code>
+          </div>
+        )}
+        <div>
+          <span className="muted" style={{ marginRight: 8 }}>Hardware Return/Fault:</span>
+          <code className="inline-code">{String(x.reply)}</code>
+        </div>
+      </div>
+
       <ErrorBox error={err} />
-      {x.reproductions.length > 0 && <Json value={x.reproductions.map((r) => ({ build: r.build_id, status: r.status, hits: `${r.hits}/${r.attempts}`, recipe: r.recipe }))} />}
+      {x.reproductions.length > 0 && (
+        <div style={{ marginTop: 12 }}>
+          <h4 style={{ margin: '0 0 6px' }}>Reproduction Trials</h4>
+          <Json
+            value={x.reproductions.map((r) => ({
+              build: r.build_id,
+              status: r.status,
+              hits: `${r.hits}/${r.attempts}`,
+              recipe: r.recipe,
+            }))}
+          />
+        </div>
+      )}
     </Card>
   )
 }
@@ -42,50 +103,151 @@ export default function Fuzz({ role }) {
   const [form, setForm] = useState({ project: '', max_inputs: 200, families: FAMILIES })
   const [open, setOpen] = useState(null)
   const [err, setErr] = useState(null)
+  const [starting, setStarting] = useState(false)
+
   const start = async () => {
     setErr(null)
+    setStarting(true)
     try {
-      await post('/fuzz/campaigns', { project: form.project || undefined, max_inputs: Number(form.max_inputs), families: form.families })
+      await post('/fuzz/campaigns', {
+        project: form.project || undefined,
+        max_inputs: Number(form.max_inputs),
+        families: form.families,
+      })
       camps.reload()
     } catch (e) {
       setErr(e)
+    } finally {
+      setStarting(false)
     }
   }
+
   return (
     <>
-      <h2>Fuzzing</h2>
+      <PageHeader
+        title="Security Fuzzing"
+        desc="Hardware-in-the-loop autonomous fuzzing engine with anomaly triage and boundary corpus generation"
+        icon="fuzz"
+        actions={
+          <button onClick={() => { camps.reload(); findings.reload() }} title="Refresh Fuzzing Data">
+            <Icon name="refresh" size={14} className={camps.loading ? 'spinner' : ''} />
+            <span>Refresh</span>
+          </button>
+        }
+      />
+
       {can(role, 'agent') && (
-        <Card title="New campaign">
+        <Card title="Initialize Hardware Fuzzing Campaign" icon="bug">
           <div className="form">
             <div className="row">
-              <Field label="project (its spec and suites become the corpus)"><input value={form.project} onChange={(e) => setForm({ ...form, project: e.target.value })} /></Field>
-              <Field label="inputs (agents: up to 500)"><input type="number" min={1} max={2000} value={form.max_inputs}
-                onChange={(e) => setForm({ ...form, max_inputs: e.target.value })} style={{ width: 120 }} /></Field>
+              <Field label="Target Project Scope" hint="Project specification and existing test suites seed the corpus">
+                <input
+                  placeholder="e.g. calc2 (leave blank for general harness)"
+                  value={form.project}
+                  onChange={(e) => setForm({ ...form, project: e.target.value })}
+                />
+              </Field>
+              <Field label="Max Input Mutation Budget" hint="Inputs to execute before termination">
+                <input
+                  type="number"
+                  min={1}
+                  max={2000}
+                  value={form.max_inputs}
+                  onChange={(e) => setForm({ ...form, max_inputs: e.target.value })}
+                  style={{ width: 140 }}
+                />
+              </Field>
             </div>
-            <div className="row">{FAMILIES.map((f) => (
-              <label key={f} className="row"><input type="checkbox" style={{ width: 'auto' }} checked={form.families.includes(f)}
-                onChange={(e) => setForm({ ...form, families: e.target.checked ? [...form.families, f] : form.families.filter((x) => x !== f) })} />{f}</label>))}
+
+            <div style={{ margin: '8px 0' }}>
+              <span className="field-label" style={{ display: 'block', marginBottom: 8 }}>
+                Vulnerability Mutation Families:
+              </span>
+              <div className="row" style={{ gap: 12 }}>
+                {FAMILIES.map((f) => (
+                  <label key={f} className="row" style={{ cursor: 'pointer', fontSize: 13 }}>
+                    <input
+                      type="checkbox"
+                      style={{ width: 'auto' }}
+                      checked={form.families.includes(f)}
+                      onChange={(e) =>
+                        setForm({
+                          ...form,
+                          families: e.target.checked
+                            ? [...form.families, f]
+                            : form.families.filter((x) => x !== f),
+                        })
+                      }
+                    />
+                    <span>{f}</span>
+                  </label>
+                ))}
+              </div>
             </div>
-            <p className="muted">The board may restart (watchdog); the campaign stops after the reset budget. Bootloader,
-              hang and reboot commands are never sent.</p>
-            <div className="row"><button className="primary" disabled={!form.families.length} onClick={start}>Start campaign</button></div>
+
+            <p className="muted" style={{ fontSize: 12 }}>
+              Safety Guardrails: Watchdog timers protect against unrecoverable hangs. The fuzzer respects hardware reset limits and strictly avoids bootloader or permanent write cycles.
+            </p>
+
+            <div className="row">
+              <button
+                className="primary"
+                disabled={!form.families.length || starting}
+                onClick={start}
+              >
+                <Icon name="sparkles" size={16} />
+                <span>{starting ? 'Spawning Campaign ...' : 'Start Fuzzing Campaign'}</span>
+              </button>
+            </div>
             <ErrorBox error={err} />
           </div>
         </Card>
       )}
+
       <div className="grid">
-        <Card title="Campaigns">
-          <Table rows={camps.data} cols={[{ key: 'id', label: '#' }, { label: 'status', render: (c) => <Badge value={c.status} /> },
-            { key: 'project', label: 'project' }, { label: 'build', render: (c) => c.build_id && `#${c.build_id}` },
-            { label: 'sent', render: (c) => `${c.inputs_sent}/${c.inputs_planned}` }, { key: 'anomalies', label: 'anomalies' },
-            { key: 'resets', label: 'resets' }, { key: 'findings', label: 'new findings' }, { label: 'when', render: (c) => when(c.created_at) }]} />
+        <Card title="Active &amp; Historical Campaigns" icon="terminal">
+          <Table
+            rows={camps.data}
+            cols={[
+              { key: 'id', label: 'ID', render: (c) => <code>#{c.id}</code> },
+              { label: 'Status', render: (c) => <Badge value={c.status} /> },
+              { key: 'project', label: 'Project' },
+              { label: 'Build', render: (c) => (c.build_id ? <code>#{c.build_id}</code> : '-') },
+              { label: 'Progress', render: (c) => `${c.inputs_sent}/${c.inputs_planned}` },
+              { key: 'anomalies', label: 'Anomalies' },
+              { key: 'resets', label: 'Resets' },
+              {
+                key: 'findings',
+                label: 'Findings',
+                render: (c) => (c.findings > 0 ? <Badge value={c.findings} tone="bad" /> : '0'),
+              },
+              { label: 'Started', render: (c) => when(c.created_at) },
+            ]}
+          />
         </Card>
-        <Card title="Findings">
-          <Table rows={findings.data} onRow={(f) => setOpen(f.id)} cols={[{ key: 'id', label: '#' }, { label: 'severity', render: (f) => <Badge value={f.severity} /> },
-            { key: 'kind', label: 'kind' }, { label: 'input', render: (f) => <code>{(f.minimized || f.input_text).slice(0, 40)}</code> },
-            { label: 'status', render: (f) => <Badge value={f.status} /> }]} />
+
+        <Card title="Vulnerability Findings" icon="bug">
+          <Table
+            rows={findings.data}
+            onRow={(f) => setOpen(open === f.id ? null : f.id)}
+            cols={[
+              { key: 'id', label: 'ID', render: (f) => <code>#{f.id}</code> },
+              { label: 'Severity', render: (f) => <Badge value={f.severity} /> },
+              { key: 'kind', label: 'Class' },
+              {
+                label: 'Reproducer Input',
+                render: (f) => (
+                  <code className="inline-code">
+                    {(f.minimized || f.input_text).slice(0, 36)}
+                  </code>
+                ),
+              },
+              { label: 'Status', render: (f) => <Badge value={f.status} /> },
+            ]}
+          />
         </Card>
       </div>
+
       {open && <Finding id={open} role={role} />}
     </>
   )

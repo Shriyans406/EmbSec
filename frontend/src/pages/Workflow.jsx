@@ -1,10 +1,11 @@
-// The three long workflows (pipelines, remediations, optimisations) share one page layout: start form, list,
-// detail with events, the Markdown report and the code diff, resume / stop.
+/* oxlint-disable react/only-export-components */
+// Shared workflow runner for Pipelines, Remediations, and Optimisations.
 import { useCallback, useState } from 'react'
 import { can, get, getText, post } from '../lib/api'
 import { go, usePoll, when } from '../lib/hooks'
+import { Icon } from '../lib/icons'
 import { useLive } from '../lib/live'
-import { Badge, Card, Diff, ErrorBox, Markdown, Table } from '../lib/ui'
+import { Badge, Card, Diff, ErrorBox, Markdown, NoticeBox, PageHeader, Table } from '../lib/ui'
 
 function Detail({ kind, id, role }) {
   const item = usePoll(() => get(`/${kind.api}/${id}`), 4000, [id])
@@ -13,6 +14,7 @@ function Detail({ kind, id, role }) {
   const [report, setReport] = useState(null)
   const [err, setErr] = useState(null)
   const x = item.data
+
   const act = async (what) => {
     setErr(null)
     try {
@@ -22,6 +24,7 @@ function Detail({ kind, id, role }) {
       setErr(e)
     }
   }
+
   const showReport = async () => {
     setTab('report')
     try {
@@ -30,28 +33,82 @@ function Detail({ kind, id, role }) {
       setReport(`(${e.message})`)
     }
   }
-  if (!x) return <p className="muted">loading ...</p>
+
+  if (!x) return <p className="muted">Loading {kind.one} #{id} execution telemetry ...</p>
   const finished = ['FINISHED', 'FAILED', 'STOPPED'].includes(x.status)
+
   return (
     <>
-      <Card title={`${kind.one} #${x.id}`} actions={<>
-        <Badge value={x.status} /> <Badge value={x.outcome} /> <span className="muted">stage {x.stage}</span>
-        {can(role, 'agent') && x.status === 'WAITING_APPROVAL' && <button onClick={() => act('resume')}>resume</button>}
-        {can(role, 'agent') && !finished && <button onClick={() => act('stop')}>stop</button>}
-      </>}>
-        <p>{kind.describe(x)}</p>
-        {x.status === 'WAITING_APPROVAL' && <div className="notice">Waiting for a human decision. Decide in the{' '}
-          <a href="#/approvals">approval centre</a>, then press resume.</div>}
-        {x.error && <div className="error">{x.error}</div>}
+      <div style={{ marginBottom: 16 }}>
+        <a href={`#/${kind.path}`} style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
+          <span>&larr; Back to all {kind.many}</span>
+        </a>
+      </div>
+
+      <Card
+        title={`${kind.one} #${x.id}`}
+        icon={kind.path === 'pipelines' ? 'git-branch' : kind.path === 'remediations' ? 'wrench' : 'zap'}
+        actions={
+          <div className="row">
+            <Badge value={x.status} />
+            <Badge value={x.outcome} />
+            <span className="muted" style={{ fontSize: 12 }}>Stage: <b>{x.stage}</b></span>
+            {can(role, 'agent') && x.status === 'WAITING_APPROVAL' && (
+              <button className="primary" onClick={() => act('resume')}>Resume Workflow</button>
+            )}
+            {can(role, 'agent') && !finished && (
+              <button onClick={() => act('stop')}>Halt Workflow</button>
+            )}
+          </div>
+        }
+      >
+        <p style={{ fontSize: 15, fontWeight: 550, margin: '0 0 12px' }}>{kind.describe(x)}</p>
+
+        {x.status === 'WAITING_APPROVAL' && (
+          <NoticeBox tone="warn">
+            <span>
+              Workflow paused waiting for operator authorization.{' '}
+              <a href="#/approvals" style={{ fontWeight: 600 }}>Review in Approval Center &rarr;</a>
+            </span>
+          </NoticeBox>
+        )}
+
+        {x.error && <NoticeBox tone="bad">{x.error}</NoticeBox>}
         <ErrorBox error={err} />
-        <div className="tabs">
-          <button className={tab === 'events' ? 'on' : ''} onClick={() => setTab('events')}>events</button>
-          {kind.diff && <button className={tab === 'diff' ? 'on' : ''} onClick={() => setTab('diff')}>code diff</button>}
-          <button className={tab === 'report' ? 'on' : ''} disabled={!finished} onClick={showReport}>report</button>
+
+        <div className="tabs" style={{ marginTop: 14 }}>
+          <button className={tab === 'events' ? 'on' : ''} onClick={() => setTab('events')}>
+            Timeline Events
+          </button>
+          {kind.diff && (
+            <button className={tab === 'diff' ? 'on' : ''} onClick={() => setTab('diff')}>
+              Unified Diff
+            </button>
+          )}
+          <button className={tab === 'report' ? 'on' : ''} disabled={!finished} onClick={showReport}>
+            Generated Report
+          </button>
         </div>
-        {tab === 'events' && <Table rows={events.data?.events} cols={[{ label: 'time', render: (e) => e.ts.slice(11, 19) },
-          { key: 'stage', label: 'stage' }, { label: 'kind', render: (e) => <Badge value={e.kind} tone={{ done: 'ok', failed: 'bad', warning: 'warn', waiting: 'warn', fix: 'info' }[e.kind]} /> },
-          { key: 'message', label: 'message' }]} />}
+
+        {tab === 'events' && (
+          <Table
+            rows={events.data?.events}
+            cols={[
+              { label: 'Time', render: (e) => e.ts.slice(11, 19) },
+              { key: 'stage', label: 'Pipeline Stage' },
+              {
+                label: 'Result',
+                render: (e) => (
+                  <Badge
+                    value={e.kind}
+                    tone={{ done: 'ok', failed: 'bad', warning: 'warn', waiting: 'warn', fix: 'info' }[e.kind]}
+                  />
+                ),
+              },
+              { key: 'message', label: 'Telemetry Message' },
+            ]}
+          />
+        )}
         {tab === 'diff' && <Diff text={x.diff_text} />}
         {tab === 'report' && <Markdown text={report} />}
       </Card>
@@ -59,42 +116,77 @@ function Detail({ kind, id, role }) {
   )
 }
 
+// oxlint-disable-next-line react/only-export-components
 export function workflowPage(kind) {
   return function WorkflowPage({ role, params }) {
     const id = params?.[0]
     const list = usePoll(() => get(`/${kind.api}?limit=30`), 10000)
     const [form, setForm] = useState(kind.initial)
     const [err, setErr] = useState(null)
+    const [submitting, setSubmitting] = useState(false)
     const reloadList = list.reload
-    useLive(useCallback((m) => { if (m.type === 'job' && m.job.kind === kind.job) reloadList() }, [reloadList]))
-    if (id) return <><p><a href={`#/${kind.path}`}>all {kind.many}</a></p><Detail kind={kind} id={id} role={role} /></>
+
+    useLive(useCallback((m) => {
+      if (m.type === 'job' && m.job?.kind === kind.job) reloadList()
+    }, [reloadList]))
+
+    if (id) return <Detail kind={kind} id={id} role={role} />
+
     const start = async () => {
       setErr(null)
+      setSubmitting(true)
       try {
         const r = await post(`/${kind.api}`, kind.body(form))
         go(`${kind.path}/${r.id}`)
       } catch (e) {
         setErr(e)
+      } finally {
+        setSubmitting(false)
       }
     }
+
     return (
       <>
-        <h2>{kind.title}</h2>
-        <p className="muted">{kind.intro}</p>
+        <PageHeader
+          title={kind.title}
+          desc={kind.intro}
+          icon={kind.path === 'pipelines' ? 'git-branch' : kind.path === 'remediations' ? 'wrench' : 'zap'}
+          actions={
+            <button onClick={list.reload} title="Refresh Workflows">
+              <Icon name="refresh" size={14} className={list.loading ? 'spinner' : ''} />
+              <span>Refresh</span>
+            </button>
+          }
+        />
+
         {can(role, 'agent') && (
-          <Card title={`Start a ${kind.one.toLowerCase()}`}>
+          <Card title={`Initialize ${kind.one}`} icon="sparkles">
             <div className="form">
               {kind.fields(form, setForm)}
-              <div className="row"><button className="primary" onClick={start}>Start</button></div>
+              <div className="row" style={{ marginTop: 6 }}>
+                <button className="primary" onClick={start} disabled={submitting}>
+                  <Icon name="sparkles" size={16} />
+                  <span>{submitting ? 'Initializing ...' : `Launch ${kind.one}`}</span>
+                </button>
+              </div>
               <ErrorBox error={err} />
             </div>
           </Card>
         )}
-        <Card title={kind.many}>
-          <Table rows={list.data} onRow={(r) => go(`${kind.path}/${r.id}`)} cols={[{ key: 'id', label: '#' },
-            { label: 'status', render: (r) => <Badge value={r.status} /> }, { label: 'outcome', render: (r) => <Badge value={r.outcome} /> },
-            { key: 'stage', label: 'stage' }, { label: 'what', render: (r) => kind.describe(r).slice(0, 100) },
-            { label: 'when', render: (r) => when(r.created_at) }]} />
+
+        <Card title={`Historical ${kind.many}`} icon="history">
+          <Table
+            rows={list.data}
+            onRow={(r) => go(`${kind.path}/${r.id}`)}
+            cols={[
+              { key: 'id', label: 'ID', render: (r) => <code>#{r.id}</code> },
+              { label: 'Status', render: (r) => <Badge value={r.status} /> },
+              { label: 'Outcome', render: (r) => <Badge value={r.outcome} /> },
+              { key: 'stage', label: 'Current Stage' },
+              { label: 'Objective', render: (r) => kind.describe(r).slice(0, 100) },
+              { label: 'Created At', render: (r) => when(r.created_at) },
+            ]}
+          />
         </Card>
       </>
     )
