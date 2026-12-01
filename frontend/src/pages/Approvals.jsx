@@ -1,5 +1,6 @@
 import { useCallback, useState } from 'react'
 import { can, get, post } from '../lib/api'
+import { HardwareLed } from '../lib/embedded'
 import { usePoll, when } from '../lib/hooks'
 import { Icon } from '../lib/icons'
 import { useLive } from '../lib/live'
@@ -28,22 +29,22 @@ function Proposal({ job, role, onDone }) {
 
   return (
     <Card
-      title={`Proposal #${job.id}: ${job.summary}`}
+      title={`Flash Proposal #${job.id}: ${job.summary}`}
       icon="shield-check"
       actions={<Badge value={job.status} tone="warn" />}
     >
-      <div className="proposal-meta" style={{ display: 'flex', gap: 16, flexWrap: 'wrap', marginBottom: 12, fontSize: 13 }}>
-        <span className="muted">Requested by: <b>{job.requested_by}</b></span>
-        <span className="muted">Created: <b>{when(job.created_at)}</b></span>
-        <span className="muted">Expires: <b>{when(job.expires_at)}</b></span>
+      <div className="proposal-meta muted" style={{ display: 'flex', gap: 16, flexWrap: 'wrap', marginBottom: 12, fontSize: 12 }}>
+        <span>Initiator: <b>{job.requested_by}</b></span>
+        <span>Generated: <b>{when(job.created_at)}</b></span>
+        <span>Timeout: <b>{when(job.expires_at)}</b></span>
       </div>
 
       <Table
         rows={checks}
         cols={[
-          { label: 'Security Pre-Flight Check', key: 'name' },
-          { label: 'Result', render: (c) => <Badge value={c.status} /> },
-          { label: 'Verification Details', key: 'detail' },
+          { label: 'Hardware Pre-Flight Check', key: 'name' },
+          { label: 'Check Status', render: (c) => <Badge value={c.status} /> },
+          { label: 'Diagnostics &amp; Boundaries', key: 'detail' },
         ]}
         empty="No pre-flight hardware checks recorded."
       />
@@ -51,7 +52,7 @@ function Proposal({ job, role, onDone }) {
       <ErrorBox error={err} />
 
       {operator ? (
-        <div className="row end" style={{ marginTop: 14 }}>
+        <div className="row end" style={{ marginTop: 12 }}>
           <button onClick={reject} disabled={rejecting}>
             {rejecting ? 'Rejecting ...' : 'Reject Proposal'}
           </button>
@@ -61,19 +62,19 @@ function Proposal({ job, role, onDone }) {
             onClick={() => setOpen(true)}
             title={hasFailingChecks ? 'Cannot approve proposal with failing pre-flight checks' : ''}
           >
-            <Icon name="shield-check" size={16} />
-            <span>Authorize Deployment ...</span>
+            <Icon name="shield-check" size={14} />
+            <span>Authorize Physical Flash ...</span>
           </button>
         </div>
       ) : (
         <NoticeBox tone="warn">
-          <span>Security Policy Enforcement: Only users with the <b>Operator</b> role can authorize firmware deployments. Autonomous agents and viewers cannot bypass this gate.</span>
+          <span>Hardware Safety Policy: Only users with the <b>Operator</b> role can authorize firmware deployments. Autonomous agents and viewers cannot bypass this physical write gate.</span>
         </NoticeBox>
       )}
 
       {open && (
         <ConfirmDialog
-          title={`Authorize Deployment for Job #${job.id}?`}
+          title={`Authorize Physical Flash for Job #${job.id}?`}
           token={job.confirm_token || ''}
           onClose={() => setOpen(false)}
           onConfirm={async (typed) => {
@@ -111,21 +112,24 @@ export default function Approvals({ role }) {
   return (
     <>
       <PageHeader
-        title="Approval Center"
+        title="Hardware Security Gates &amp; Approvals"
         desc="Human-in-the-loop security authorization gate for physical board deployments and firmware flashing"
         icon="approvals"
-        badge={pendingList.length > 0 && <span className="nav-badge-alert">{pendingList.length} Pending</span>}
+        badge={pendingList.length > 0 && <span className="nav-badge-alert">{pendingList.length} PENDING</span>}
         actions={
-          <button onClick={reload} title="Refresh Approvals">
-            <Icon name="refresh" size={14} className={waiting.loading ? 'spinner' : ''} />
-            <span>Refresh</span>
-          </button>
+          <div className="row" style={{ gap: 8 }}>
+            <HardwareLed color={pendingList.length > 0 ? 'amber' : 'green'} active={true} label={pendingList.length > 0 ? 'GATE LOCKED' : 'ALL CLEAR'} />
+            <button onClick={reload} title="Refresh Approvals">
+              <Icon name="refresh" size={13} className={waiting.loading ? 'spinner' : ''} />
+              <span>Refresh Gates</span>
+            </button>
+          </div>
         }
       />
 
-      <p className="muted" style={{ marginBottom: 20 }}>
-        Strict hardware protection: no binary is written to flash without explicit cryptographic operator confirmation.
-        Active pipelines, automated remediations, and performance optimizations suspend at this gate until an authorization decision is rendered.
+      <p className="muted" style={{ marginBottom: 16 }}>
+        Hardware safety gate: no binary is written to microcontroller flash without explicit operator cryptographic verification.
+        Automated pipelines, remediations, and performance loops pause at this gate until authorized.
       </p>
 
       {pendingList.length === 0 ? (
@@ -155,7 +159,7 @@ export default function Approvals({ role }) {
           />
         </Card>
 
-        <Card title="Hardware Fallback & Recovery Images" icon="shield">
+        <Card title="Hardware Fallback &amp; Factory Images" icon="shield">
           {kg.data && (
             <Table
               rows={[

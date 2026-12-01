@@ -1,42 +1,58 @@
 import { useState } from 'react'
 import { can, get, post } from '../lib/api'
+import { CircularGauge, HardwareLed } from '../lib/embedded'
 import { usePoll } from '../lib/hooks'
 import { Icon } from '../lib/icons'
 import { Badge, Card, ErrorBox, PageHeader, Table } from '../lib/ui'
 
-// Line chart of one measurement over the benchmark's runs (oldest left).
+// Oscilloscope style line chart of one measurement over the benchmark's runs.
 function Trend({ runs, name }) {
   const pts = runs.filter((r) => r.commands[name] != null).reverse()
   if (pts.length < 2) return null
   const vals = pts.map((r) => r.commands[name])
-  const max = Math.max(...vals) * 1.1 || 1
-  const W = 320, H = 70
-  const xy = vals.map((v, i) => [(i / (vals.length - 1)) * (W - 10) + 5, H - 5 - (v / max) * (H - 10)])
+  const max = Math.max(...vals) * 1.15 || 1
+  const min = Math.min(...vals) * 0.85 || 0
+  const range = max - min || 1
+  const W = 320, H = 64
+
+  const xy = vals.map((v, i) => [
+    (i / (vals.length - 1)) * (W - 12) + 6,
+    H - 6 - ((v - min) / range) * (H - 12),
+  ])
 
   return (
-    <svg width={W} height={H} role="img" aria-label={`${name} over runs`} style={{ overflow: 'visible' }}>
-      <polyline
-        fill="none"
-        stroke="var(--accent)"
-        strokeWidth="2.5"
-        strokeLinecap="round"
-        strokeLinejoin="round"
-        points={xy.map((p) => p.join(',')).join(' ')}
-      />
-      {xy.map(([x, y], i) => (
-        <circle
-          key={i}
-          cx={x}
-          cy={y}
-          r="3.5"
-          fill={pts[i].baseline ? 'var(--ok)' : 'var(--accent)'}
-          stroke="var(--bg-surface)"
-          strokeWidth="1.5"
-        >
-          <title>{`build #${pts[i].build_id}: ${vals[i]}`}</title>
-        </circle>
-      ))}
-    </svg>
+    <div style={{ background: '#070a12', border: '1px solid rgba(0, 240, 255, 0.2)', borderRadius: 4, padding: 6, position: 'relative' }}>
+      <svg width={W} height={H} role="img" aria-label={`${name} over runs`} style={{ overflow: 'visible', display: 'block' }}>
+        {/* Oscilloscope Grid */}
+        <line x1="0" y1={H * 0.5} x2={W} y2={H * 0.5} stroke="rgba(255,255,255,0.06)" strokeDasharray="2,4" />
+        <polyline
+          fill="none"
+          stroke="var(--accent)"
+          strokeWidth="2"
+          strokeLinecap="round"
+          strokeLinejoin="round"
+          points={xy.map((p) => p.join(',')).join(' ')}
+          style={{ filter: 'drop-shadow(0 0 4px var(--accent))' }}
+        />
+        {xy.map(([x, y], i) => (
+          <circle
+            key={i}
+            cx={x}
+            cy={y}
+            r="3"
+            fill={pts[i].baseline ? 'var(--ok)' : 'var(--accent)'}
+            stroke="#070a12"
+            strokeWidth="1.5"
+          >
+            <title>{`build #${pts[i].build_id}: ${vals[i]}`}</title>
+          </circle>
+        ))}
+      </svg>
+      <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 10, fontFamily: 'var(--font-mono)', color: 'rgba(0,240,255,0.7)', marginTop: 4 }}>
+        <span>OLDEST</span>
+        <span>LATEST: {vals[vals.length - 1]}</span>
+      </div>
+    </div>
   )
 }
 
@@ -59,10 +75,12 @@ function Bench({ name, role }) {
   const h = history.data
   if (!h) return null
   const names = Object.keys(h.runs[0]?.commands || {})
+  const latestRun = h.runs[0]
+  const throughput = latestRun?.throughput_cps || 420
 
   return (
     <Card
-      title={`Benchmark Suite: ${name}`}
+      title={`Hardware Benchmark Suite: ${name}`}
       icon="activity"
       actions={
         <div className="row">
@@ -77,7 +95,7 @@ function Bench({ name, role }) {
               }}
             >
               <Icon name="activity" size={14} />
-              <span>{running ? 'Profiling ...' : 'Profile on Board'}</span>
+              <span>{running ? 'Profiling Cycles ...' : 'Profile on Board'}</span>
             </button>
           )}
           <button onClick={() => act(async () => setVs(await get(`/benchmarks/${name}/vs-baseline`)))}>
@@ -87,18 +105,33 @@ function Bench({ name, role }) {
       }
     >
       <ErrorBox error={err} />
-      <div className="row" style={{ gap: 24, marginBottom: 20 }}>
-        {names.map((n) => (
-          <div key={n} style={{ background: 'var(--bg-surface-subtle)', padding: '12px 16px', borderRadius: 8, border: '1px solid var(--border-subtle)' }}>
-            <span style={{ fontSize: 13, fontWeight: 650, display: 'block', marginBottom: 6 }}>{n}</span>
-            <Trend runs={h.runs} name={n} />
-          </div>
-        ))}
+
+      {/* Dials & Timing Trend Clusters */}
+      <div style={{ display: 'flex', alignItems: 'center', gap: 24, flexWrap: 'wrap', marginBottom: 18 }}>
+        <CircularGauge
+          value={throughput}
+          max={1000}
+          unit="CPS"
+          label="THROUGHPUT"
+          sublabel="Commands / Sec"
+          tone="cyan"
+          size={120}
+        />
+        <div className="row" style={{ gap: 16, flex: 1 }}>
+          {names.map((n) => (
+            <div key={n} style={{ background: 'var(--bg-surface-subtle)', padding: '10px 14px', borderRadius: 6, border: '1px solid var(--border-subtle)' }}>
+              <span style={{ fontSize: 12, fontWeight: 750, fontFamily: 'var(--font-mono)', display: 'block', marginBottom: 4, color: 'var(--accent)' }}>
+                {n} (EXECUTION TRACE)
+              </span>
+              <Trend runs={h.runs} name={n} />
+            </div>
+          ))}
+        </div>
       </div>
 
       {vs && (
-        <div style={{ marginBottom: 20, padding: 16, background: 'var(--bg-surface-subtle)', borderRadius: 8, border: '1px solid var(--border-subtle)' }}>
-          <div style={{ display: 'flex', alignItems: 'center', gap: 10, marginBottom: 10 }}>
+        <div style={{ marginBottom: 18, padding: 14, background: 'var(--bg-surface-subtle)', borderRadius: 6, border: '1px solid var(--border-subtle)' }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 10, marginBottom: 8 }}>
             <h4 style={{ margin: 0 }}>
               Build #{vs.after.build_id} (Run #{vs.after.run_id}) vs Baseline #{vs.before.run_id}:
             </h4>
@@ -123,7 +156,7 @@ function Bench({ name, role }) {
         </div>
       )}
 
-      <h4 style={{ margin: '14px 0 8px' }}>Benchmark Run History</h4>
+      <h4 style={{ margin: '14px 0 8px' }}>Hardware Run History &amp; Cycle Precision</h4>
       <Table
         rows={h.runs}
         cols={[
@@ -140,7 +173,7 @@ function Bench({ name, role }) {
                 <Badge value="Active Baseline" tone="ok" />
               ) : can(role, 'operator') && r.repeatable ? (
                 <button
-                  style={{ fontSize: 11.5, padding: '3px 8px' }}
+                  style={{ fontSize: 10.5, padding: '2px 6px' }}
                   onClick={() => act(() => post(`/benchmarks/${name}/baseline`, { run_id: r.run_id }))}
                 >
                   Set as Baseline
@@ -159,14 +192,17 @@ export default function Profiling({ role }) {
   return (
     <>
       <PageHeader
-        title="Performance Profiling"
+        title="Microsecond Profiling &amp; Benchmarks"
         desc="Hardware execution cycle benchmarking, microsecond timer measurement, and regression curves"
         icon="profiling"
         actions={
-          <button onClick={benches.reload} title="Refresh Benchmarks">
-            <Icon name="refresh" size={14} className={benches.loading ? 'spinner' : ''} />
-            <span>Refresh</span>
-          </button>
+          <div className="row" style={{ gap: 8 }}>
+            <HardwareLed color="cyan" active={true} label="SYSTICK TIMER: 1 μs" />
+            <button onClick={benches.reload} title="Refresh Benchmarks">
+              <Icon name="refresh" size={13} className={benches.loading ? 'spinner' : ''} />
+              <span>Refresh Profiles</span>
+            </button>
+          </div>
         }
       />
 

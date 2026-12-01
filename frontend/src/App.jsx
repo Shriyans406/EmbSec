@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react'
 import { api, can, get, saveSession, session } from './lib/api'
+import { HardwareLed } from './lib/embedded'
 import { Icon } from './lib/icons'
 import { closeLive, useLive } from './lib/live'
 import { ErrorBox } from './lib/ui'
@@ -17,8 +18,7 @@ function useHash() {
 
 function useTheme() {
   const [theme, setTheme] = useState(() => {
-    return localStorage.getItem('aeisp_theme') ||
-      (window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light')
+    return localStorage.getItem('aeisp_theme') || 'dark' // Default to embedded dark
   })
 
   useEffect(() => {
@@ -57,31 +57,31 @@ function Login({ onLogin, theme, toggleTheme }) {
       <div className="login-mesh-bg" />
       <div className="login-theme-bar">
         <button className="theme-toggle-btn" onClick={toggleTheme} title="Toggle theme">
-          <Icon name={theme === 'dark' ? 'sun' : 'moon'} size={18} />
-          <span>{theme === 'dark' ? 'Light mode' : 'Dark mode'}</span>
+          <Icon name={theme === 'dark' ? 'sun' : 'moon'} size={16} />
+          <span>{theme === 'dark' ? 'Lab Light' : 'Studio Dark'}</span>
         </button>
       </div>
       <div className="login-card">
         <div className="login-brand">
           <div className="login-logo-chip">
-            <Icon name="shield-check" size={28} />
+            <Icon name="chip" size={26} />
           </div>
           <h1>AEISP</h1>
-          <span className="brand-subtitle">Agentic Embedded Intelligence &amp; Security Platform</span>
+          <span className="brand-subtitle">Embedded Security Studio &amp; Target Console</span>
         </div>
 
         <p className="login-desc">
-          Unified control plane for autonomous firmware verification, on-board fuzzing, and cryptographic audit records.
+          Hardware-in-the-loop firmware verification, on-board fault fuzzing, microsecond profiling, and cryptographic audit records.
         </p>
 
         <form onSubmit={submit} className="login-form">
           <div className="field">
-            <span className="field-label">Access Token</span>
+            <span className="field-label">Hardware Authentication Token</span>
             <div className="input-with-icon">
-              <Icon name="key" size={16} className="input-icon" />
+              <Icon name="key" size={15} className="input-icon" />
               <input
                 type="password"
-                placeholder="Enter viewer, agent, or operator token"
+                placeholder="Enter operator, agent, or viewer key"
                 value={token}
                 onChange={(e) => setToken(e.target.value)}
                 aria-label="API token"
@@ -96,12 +96,12 @@ function Login({ onLogin, theme, toggleTheme }) {
             {busy ? (
               <>
                 <span className="spinner" />
-                <span>Authenticating ...</span>
+                <span>Initializing Target Link ...</span>
               </>
             ) : (
               <>
-                <span>Sign in to Control Room</span>
-                <Icon name="arrow-right" size={16} />
+                <span>Connect Hardware Workbench</span>
+                <Icon name="arrow-right" size={15} />
               </>
             )}
           </button>
@@ -109,12 +109,12 @@ function Login({ onLogin, theme, toggleTheme }) {
 
         <div className="login-footer">
           <div className="role-tags">
-            <span className="role-tag operator">Operator: Full Authorization</span>
-            <span className="role-tag agent">Agent: Autonomous Tools</span>
-            <span className="role-tag viewer">Viewer: Read-only</span>
+            <span className="role-tag operator">Operator: Physical Flashing &amp; Deployment</span>
+            <span className="role-tag agent">Agent: Autonomous Synthesis &amp; Testing</span>
+            <span className="role-tag viewer">Viewer: Telemetry &amp; Audit Monitor</span>
           </div>
           <p className="login-hint">
-            Tokens are provisioned in <code>.env</code>. Run <code>python -m app.cli show-tokens</code> in your terminal.
+            Tokens provisioned in <code>.env</code> &bull; Query with <code>python -m app.cli show-tokens</code>
           </p>
         </div>
       </div>
@@ -126,6 +126,7 @@ export default function App() {
   const [s, setS] = useState(session)
   const [health, setHealth] = useState(null)
   const [waitingCount, setWaitingCount] = useState(0)
+  const [deviceStatus, setDeviceStatus] = useState(null)
   const { theme, toggle: toggleTheme } = useTheme()
   const path = useHash()
   const [section, ...rest] = path.split('/')
@@ -134,12 +135,13 @@ export default function App() {
   useEffect(() => {
     const check = () => {
       get('/health').then(setHealth).catch(() => setHealth(null))
+      get('/device/status').then(setDeviceStatus).catch(() => setDeviceStatus(null))
       get('/jobs?status=AWAITING_APPROVAL&limit=20')
         .then((jobs) => setWaitingCount(Array.isArray(jobs) ? jobs.length : 0))
         .catch(() => setWaitingCount(0))
     }
     check()
-    const t = setInterval(check, 10000)
+    const t = setInterval(check, 8000)
     return () => clearInterval(t)
   }, [])
 
@@ -154,14 +156,16 @@ export default function App() {
       theme={theme}
       toggleTheme={toggleTheme}
       waitingCount={waitingCount}
+      deviceStatus={deviceStatus}
     />
   )
 }
 
-function Shell({ s, setS, health, page, rest, theme, toggleTheme, waitingCount }) {
+function Shell({ s, setS, health, page, rest, theme, toggleTheme, waitingCount, deviceStatus }) {
   const live = useLive(null)
   const [sidebarOpen, setSidebarOpen] = useState(false)
   const Page = page.component
+  const connected = deviceStatus?.connected
 
   return (
     <div className={`app-shell ${sidebarOpen ? 'sidebar-expanded' : ''}`}>
@@ -170,20 +174,20 @@ function Shell({ s, setS, health, page, rest, theme, toggleTheme, waitingCount }
         <div className="sidebar-backdrop" onClick={() => setSidebarOpen(false)} />
       )}
 
-      {/* Main Sidebar */}
+      {/* Embedded Hardware Workbench Sidebar */}
       <aside className="app-sidebar">
         <div className="sidebar-header">
           <div className="brand-lockup">
             <div className="brand-icon">
-              <Icon name="shield-check" size={20} />
+              <Icon name="chip" size={18} />
             </div>
             <div className="brand-text">
               <span className="brand-title">AEISP</span>
-              <span className="brand-tag">Embedded Ops</span>
+              <span className="brand-tag">Embedded Studio</span>
             </div>
           </div>
           <button className="sidebar-close-btn" onClick={() => setSidebarOpen(false)}>
-            <Icon name="x" size={18} />
+            <Icon name="x" size={16} />
           </button>
         </div>
 
@@ -209,13 +213,12 @@ function Shell({ s, setS, health, page, rest, theme, toggleTheme, waitingCount }
                         onClick={() => setSidebarOpen(false)}
                       >
                         <span className="nav-link-icon">
-                          <Icon name={p.icon || 'overview'} size={18} />
+                          <Icon name={p.icon || 'overview'} size={16} />
                         </span>
                         <span className="nav-link-text">{p.label}</span>
                         {showBadge && (
                           <span className="nav-badge-alert">{waitingCount}</span>
                         )}
-                        {active && <span className="nav-active-pill" />}
                       </a>
                     )
                   })}
@@ -225,45 +228,52 @@ function Shell({ s, setS, health, page, rest, theme, toggleTheme, waitingCount }
           })}
         </nav>
 
-        {/* Sidebar Footer User & Status */}
+        {/* Embedded Telemetry Footer */}
         <div className="sidebar-footer">
           <div className="system-telemetry">
             <div className="telemetry-item">
-              <span className={`status-dot ${health ? 'online' : 'offline'}`} />
-              <span className="telemetry-label">Backend</span>
-              <span className="telemetry-val">{health ? `v${health.version}` : 'Offline'}</span>
+              <HardwareLed color={connected ? 'green' : 'red'} active={connected !== false} label="TARGET" />
+              <span className="telemetry-label">RP2040</span>
+              <span className="telemetry-val" style={{ color: connected ? '#00e676' : '#ff5252' }}>
+                {connected ? '3.3V CDC' : 'OFFLINE'}
+              </span>
             </div>
             <div className="telemetry-item">
-              <span className={`status-dot ${live === 'live' ? 'online' : 'connecting'}`} />
-              <span className="telemetry-label">Socket</span>
+              <HardwareLed color="amber" active={live === 'live'} label="SOCKET" blinking={live === 'live'} />
+              <span className="telemetry-label">FEED</span>
               <span className="telemetry-val">{live}</span>
+            </div>
+            <div className="telemetry-item">
+              <HardwareLed color="cyan" active={!!health} label="CORE" />
+              <span className="telemetry-label">ENGINE</span>
+              <span className="telemetry-val">{health ? `v${health.version}` : 'HALTED'}</span>
             </div>
           </div>
 
           <div className="user-profile-bar">
             <div className="user-avatar">
-              <Icon name="bot" size={16} />
+              <Icon name="bot" size={15} />
             </div>
             <div className="user-info">
-              <span className="user-name">Session Role</span>
+              <span className="user-name">Active Session</span>
               <span className={`user-role-badge ${s.role}`}>{s.role}</span>
             </div>
             <button
               className="signout-btn"
-              title="Sign out"
+              title="Disconnect session"
               onClick={() => {
                 closeLive()
                 saveSession(null)
                 setS(null)
               }}
             >
-              <Icon name="logout" size={16} />
+              <Icon name="logout" size={14} />
             </button>
           </div>
         </div>
       </aside>
 
-      {/* Main Content Area */}
+      {/* Main Workbench Area */}
       <div className="app-main-wrapper">
         <header className="app-header">
           <div className="header-left">
@@ -272,36 +282,37 @@ function Shell({ s, setS, health, page, rest, theme, toggleTheme, waitingCount }
               onClick={() => setSidebarOpen(true)}
               aria-label="Toggle navigation"
             >
-              <Icon name="menu" size={20} />
+              <Icon name="menu" size={18} />
             </button>
             <div className="breadcrumbs">
-              <span className="crumb-root">AEISP</span>
-              <Icon name="chevron-right" size={14} className="crumb-sep" />
-              <span className="crumb-cat">{page.category || 'Platform'}</span>
-              <Icon name="chevron-right" size={14} className="crumb-sep" />
+              <span className="crumb-root">AEISP_STUDIO</span>
+              <Icon name="chevron-right" size={12} className="crumb-sep" />
+              <span className="crumb-cat">{page.category}</span>
+              <Icon name="chevron-right" size={12} className="crumb-sep" />
               <span className="crumb-current">{page.label}</span>
             </div>
           </div>
 
           <div className="header-right">
+            {/* Live Hardware Indicators */}
+            <div className="header-status-pill">
+              <HardwareLed color={connected ? 'green' : 'red'} active={connected !== false} />
+              <span>{connected ? 'TARGET LINK: ONLINE (125MHz)' : 'TARGET: NO CARRIER'}</span>
+            </div>
+
             {waitingCount > 0 && (
               <a href="#/approvals" className="header-alert-pill">
-                <Icon name="alert-triangle" size={14} />
-                <span>{waitingCount} Pending Approval{waitingCount > 1 ? 's' : ''}</span>
+                <Icon name="alert-triangle" size={13} />
+                <span>{waitingCount} FLASH GATE{waitingCount > 1 ? 'S' : ''} PENDING</span>
               </a>
             )}
 
-            <div className="header-status-pill">
-              <span className={`status-dot ${health ? 'online' : 'offline'}`} />
-              <span>{health ? 'Engine Active' : 'Engine Offline'}</span>
-            </div>
-
             <button
-              className="theme-toggle-btn header-btn"
+              className="theme-toggle-btn"
               onClick={toggleTheme}
-              title={`Switch to ${theme === 'dark' ? 'light' : 'dark'} mode`}
+              title={`Switch to ${theme === 'dark' ? 'Lab Light' : 'Studio Dark'}`}
             >
-              <Icon name={theme === 'dark' ? 'sun' : 'moon'} size={18} />
+              <Icon name={theme === 'dark' ? 'sun' : 'moon'} size={15} />
             </button>
 
             <div className={`role-chip ${s.role}`}>

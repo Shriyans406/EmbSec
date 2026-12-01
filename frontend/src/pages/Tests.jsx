@@ -1,5 +1,6 @@
 import { useState } from 'react'
 import { can, get, post } from '../lib/api'
+import { CircularGauge, HardwareLed } from '../lib/embedded'
 import { usePoll, when } from '../lib/hooks'
 import { Icon } from '../lib/icons'
 import { Badge, Card, ErrorBox, Json, PageHeader, Table } from '../lib/ui'
@@ -38,35 +39,52 @@ function Suite({ name, role }) {
   const s = suite.data
   if (!s) return null
 
+  const latestBuild = (history.data?.builds || [])[0]
+  const passRate = latestBuild ? Math.round((latestBuild.passed / (latestBuild.total || 1)) * 100) : 100
+
   return (
     <Card
-      title={`Test Suite: ${s.name}`}
+      title={`Hardware Test Suite: ${s.name}`}
       icon="tests"
       actions={
         <div className="row">
-          <span className="muted" style={{ fontSize: 12 }}>
-            Rev {s.revision}{s.builtin ? ' &bull; Built-in' : ''}{s.project ? ` &bull; ${s.project}` : ''}
+          <span className="muted" style={{ fontSize: 11, fontFamily: 'var(--font-mono)' }}>
+            Rev {s.revision}{s.builtin ? ' &bull; BUILT-IN' : ''}{s.project ? ` &bull; ${s.project}` : ''}
           </span>
           {can(role, 'agent') && (
             <button className="primary" onClick={run} disabled={running}>
-              <Icon name="check-square" size={14} />
-              <span>{running ? 'Executing ...' : 'Run on Board'}</span>
+              <Icon name="check-square" size={13} />
+              <span>{running ? 'Running On Hardware ...' : 'Run on Board'}</span>
             </button>
           )}
         </div>
       }
     >
       <ErrorBox error={err} />
-      <div className="tabs">
-        {['cases', 'history', 'regression', 'coverage'].map((t) => (
-          <button
-            key={t}
-            className={tab === t ? 'on' : ''}
-            onClick={() => (['regression', 'coverage'].includes(t) ? load(t) : setTab(t))}
-          >
-            {t.charAt(0).toUpperCase() + t.slice(1)}
-          </button>
-        ))}
+
+      <div style={{ display: 'flex', alignItems: 'center', gap: 20, marginBottom: 14 }}>
+        <CircularGauge
+          value={passRate}
+          max={100}
+          unit="%"
+          label="PASS RATE"
+          sublabel={latestBuild ? `${latestBuild.passed}/${latestBuild.total} Passing` : 'Pending execution'}
+          tone={passRate === 100 ? 'green' : passRate > 75 ? 'amber' : 'rose'}
+          size={110}
+        />
+        <div style={{ flex: 1 }}>
+          <div className="tabs">
+            {['cases', 'history', 'regression', 'coverage'].map((t) => (
+              <button
+                key={t}
+                className={tab === t ? 'on' : ''}
+                onClick={() => (['regression', 'coverage'].includes(t) ? load(t) : setTab(t))}
+              >
+                {t.toUpperCase()}
+              </button>
+            ))}
+          </div>
+        </div>
       </div>
 
       {tab === 'cases' && (
@@ -102,7 +120,7 @@ function Suite({ name, role }) {
           <>
             <div style={{ display: 'flex', alignItems: 'center', gap: 10, margin: '8px 0 14px' }}>
               <Badge value={extra.verdict} />
-              <span className="muted">
+              <span className="muted" style={{ fontFamily: 'var(--font-mono)' }}>
                 Build #{extra.baseline?.build_id} &rarr; #{extra.current?.build_id ?? '-'}
               </span>
             </div>
@@ -137,14 +155,17 @@ export default function Tests({ role }) {
   return (
     <>
       <PageHeader
-        title="Hardware Test Suites"
+        title="Hardware Verification Test Suites"
         desc="Automated test runners executing physical verification cases against on-board firmware builds"
         icon="tests"
         actions={
-          <button onClick={suites.reload} title="Refresh Suites">
-            <Icon name="refresh" size={14} className={suites.loading ? 'spinner' : ''} />
-            <span>Refresh</span>
-          </button>
+          <div className="row" style={{ gap: 8 }}>
+            <HardwareLed color="green" active={true} label="TEST HARNESS READY" />
+            <button onClick={suites.reload} title="Refresh Suites">
+              <Icon name="refresh" size={13} className={suites.loading ? 'spinner' : ''} />
+              <span>Refresh Suites</span>
+            </button>
+          </div>
         }
       />
 

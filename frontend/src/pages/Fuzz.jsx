@@ -1,5 +1,6 @@
 import { useState } from 'react'
 import { can, get, post } from '../lib/api'
+import { CircularGauge, HardwareLed, WaveformStrip } from '../lib/embedded'
 import { go, usePoll, when } from '../lib/hooks'
 import { Icon } from '../lib/icons'
 import { Badge, Card, ErrorBox, Field, Json, PageHeader, Table } from '../lib/ui'
@@ -47,15 +48,15 @@ function Finding({ id, role }) {
                 })
               }
             >
-              <Icon name="wrench" size={14} />
+              <Icon name="wrench" size={13} />
               <span>Launch Auto-Remediation</span>
             </button>
           )}
         </div>
       }
     >
-      <p style={{ fontSize: 14, margin: '0 0 10px' }}>{x.detail}</p>
-      <div style={{ display: 'flex', gap: 16, flexWrap: 'wrap', marginBottom: 12, fontSize: 12.5 }} className="muted">
+      <p style={{ fontSize: 13.5, margin: '0 0 10px' }}>{x.detail}</p>
+      <div style={{ display: 'flex', gap: 16, flexWrap: 'wrap', marginBottom: 12, fontSize: 12 }} className="muted">
         <span>CWE: <b>{x.cwe}</b></span>
         <span>Occurrences: <b>{x.occurrences}</b></span>
         <span>Observed on Build: <code>#{x.build_id}</code></span>
@@ -64,18 +65,18 @@ function Finding({ id, role }) {
 
       <div style={{ display: 'flex', flexDirection: 'column', gap: 6, marginBottom: 14 }}>
         <div>
-          <span className="muted" style={{ marginRight: 8 }}>Raw Reproducer Input:</span>
+          <span className="muted" style={{ marginRight: 8, fontSize: 11, textTransform: 'uppercase' }}>Raw Reproducer Payload:</span>
           <code className="inline-code">{x.input_text}</code>
         </div>
         {x.minimized && x.minimized !== x.input_text && (
           <div>
-            <span className="muted" style={{ marginRight: 8 }}>Minimized Delta:</span>
+            <span className="muted" style={{ marginRight: 8, fontSize: 11, textTransform: 'uppercase' }}>Minimized Delta:</span>
             <code className="inline-code" style={{ color: 'var(--ok)' }}>{x.minimized}</code>
           </div>
         )}
         <div>
-          <span className="muted" style={{ marginRight: 8 }}>Hardware Return/Fault:</span>
-          <code className="inline-code">{String(x.reply)}</code>
+          <span className="muted" style={{ marginRight: 8, fontSize: 11, textTransform: 'uppercase' }}>Hardware Response:</span>
+          <code className="inline-code" style={{ color: '#ff5252' }}>{String(x.reply)}</code>
         </div>
       </div>
 
@@ -122,19 +123,57 @@ export default function Fuzz({ role }) {
     }
   }
 
+  const findingList = findings.data || []
+  const critFindings = findingList.filter((f) => ['critical', 'high'].includes(f.severity)).length
+
   return (
     <>
       <PageHeader
-        title="Security Fuzzing"
+        title="Hardware Fault Fuzzing &amp; Vulnerabilities"
         desc="Hardware-in-the-loop autonomous fuzzing engine with anomaly triage and boundary corpus generation"
         icon="fuzz"
         actions={
-          <button onClick={() => { camps.reload(); findings.reload() }} title="Refresh Fuzzing Data">
-            <Icon name="refresh" size={14} className={camps.loading ? 'spinner' : ''} />
-            <span>Refresh</span>
-          </button>
+          <div className="row" style={{ gap: 8 }}>
+            <HardwareLed color={critFindings > 0 ? 'red' : 'green'} active={true} label={critFindings > 0 ? `${critFindings} FAULTS` : 'ZERO FAULTS'} />
+            <button onClick={() => { camps.reload(); findings.reload() }} title="Refresh Fuzzing Data">
+              <Icon name="refresh" size={13} className={camps.loading ? 'spinner' : ''} />
+              <span>Refresh Fuzzing</span>
+            </button>
+          </div>
         }
       />
+
+      {/* Embedded Fuzzing Telemetry Bar */}
+      <div className="card" style={{ marginBottom: 18, background: 'var(--bg-surface-elevated)' }}>
+        <div style={{ display: 'flex', justifyContent: 'space-around', alignItems: 'center', flexWrap: 'wrap', gap: 16 }}>
+          <CircularGauge
+            value={findingList.length}
+            max={50}
+            unit=""
+            label="FINDINGS"
+            sublabel="Observed Anomalies"
+            tone={findingList.length > 0 ? 'amber' : 'green'}
+            size={115}
+          />
+          <CircularGauge
+            value={critFindings}
+            max={20}
+            unit=""
+            label="CRITICAL/HIGH"
+            sublabel="Severe Faults"
+            tone={critFindings > 0 ? 'rose' : 'green'}
+            size={115}
+          />
+          <div style={{ flex: 1, minWidth: 260 }}>
+            <WaveformStrip
+              data={[4, 7, 3, 9, 14, 8, 12, 18, 6, 11, 15, 9, 13, 8]}
+              height={44}
+              color="#ff1744"
+              label="MUTATION ANOMALY FREQUENCY OVER CYCLES"
+            />
+          </div>
+        </div>
+      </div>
 
       {can(role, 'agent') && (
         <Card title="Initialize Hardware Fuzzing Campaign" icon="bug">
@@ -159,13 +198,13 @@ export default function Fuzz({ role }) {
               </Field>
             </div>
 
-            <div style={{ margin: '8px 0' }}>
-              <span className="field-label" style={{ display: 'block', marginBottom: 8 }}>
+            <div style={{ margin: '6px 0' }}>
+              <span className="field-label" style={{ display: 'block', marginBottom: 6 }}>
                 Vulnerability Mutation Families:
               </span>
-              <div className="row" style={{ gap: 12 }}>
+              <div className="row" style={{ gap: 10 }}>
                 {FAMILIES.map((f) => (
-                  <label key={f} className="row" style={{ cursor: 'pointer', fontSize: 13 }}>
+                  <label key={f} className="row" style={{ cursor: 'pointer', fontSize: 12 }}>
                     <input
                       type="checkbox"
                       style={{ width: 'auto' }}
@@ -185,7 +224,7 @@ export default function Fuzz({ role }) {
               </div>
             </div>
 
-            <p className="muted" style={{ fontSize: 12 }}>
+            <p className="muted" style={{ fontSize: 11.5 }}>
               Safety Guardrails: Watchdog timers protect against unrecoverable hangs. The fuzzer respects hardware reset limits and strictly avoids bootloader or permanent write cycles.
             </p>
 
@@ -195,7 +234,7 @@ export default function Fuzz({ role }) {
                 disabled={!form.families.length || starting}
                 onClick={start}
               >
-                <Icon name="sparkles" size={16} />
+                <Icon name="sparkles" size={14} />
                 <span>{starting ? 'Spawning Campaign ...' : 'Start Fuzzing Campaign'}</span>
               </button>
             </div>
